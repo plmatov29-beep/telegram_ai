@@ -145,4 +145,4 @@ async def settings(message: Message):
     )
 
 @router.message(Command("style"))
-async def style
+async def style_command(message: Message):
