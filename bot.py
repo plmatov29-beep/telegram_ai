@@ -168,3 +168,114 @@ async def style_command(message: Message):
         await db.commit()
 
     await message.answer(f"Стиль изменён: {value}")
+@router.message(Command("length"))
+async def length_command(message: Message):
+    await get_settings(message.from_user.id)
+    value = message.text.replace("/length", "", 1).strip().lower()
+
+    if value not in ["короткий", "средний", "подробный"]:
+        await message.answer(
+            "Используй: /length короткий, /length средний или /length подробный"
+        )
+        return
+
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            "UPDATE settings SET length = ? WHERE user_id = ?",
+            (value, message.from_user.id)
+        )
+        await db.commit()
+
+    await message.answer(f"Длина ответа: {value}")
+
+@router.message(Command("memory"))
+async def memory_command(message: Message):
+    _, _, memory = await get_settings(message.from_user.id)
+    new_value = 0 if memory else 1
+
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            "UPDATE settings SET memory_enabled = ? WHERE user_id = ?",
+            (new_value, message.from_user.id)
+        )
+        await db.commit()
+
+    await message.answer(
+        "Память включена." if new_value else "Память выключена."
+    )
+
+@router.message(Command("reset"))
+@router.message(Command("forget"))
+async def reset_command(message: Message):
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            "DELETE FROM messages WHERE user_id = ?",
+            (message.from_user.id,)
+        )
+        await db.commit()
+
+    await message.answer("История очищена.")
+
+@router.message()
+async def chat(message: Message):
+    if not message.text:
+        return
+
+    user_id = message.from_user.id
+    style, length, memory = await get_settings(user_id)
+
+    history = await get_history(user_id) if memory else []
+
+    instructions = (
+        f"Общайся в стиле: {style}. "
+        f"Длина ответа: {length}. "
+        "Отвечай естественно и понятно."
+    )
+
+    messages = [
+        {"role": "system", "content": instructions},
+        *history,
+        {"role": "user", "content": message.text}
+    ]
+
+    try:
+        response = await ai.chat.completions.create(
+            model=MODEL,
+            messages=messages
+        )
+
+        answer = response.choices[0].message.content or "Нет ответа."
+
+        if memory:
+            await save_message(user_id, "user", message.text)
+            await save_message(user_id, "assistant", answer)
+
+        await message.answer(answer[:4000])
+
+    except Exception as error:
+        print("AI ERROR:", repr(error))
+        await message.answer("Ошибка подключения к AI. Попробуй позже.")
+
+async def main():
+    await init_db()
+
+    app = web.Application()
+
+    webhook_handler = SimpleRequestHandler(
+        dispatcher=dp,
+        bot=bot,
+        secret_token=WEBHOOK_SECRET
+    )
+    webhook_handler.register(app, path=WEBHOOK_PATH)
+
+    setup_application(app, dp, bot=bot)
+
+    await bot.set_webhook(
+        f"https://{HOSTNAME}{WEBHOOK_PATH}",
+        secret_token=WEBHOOK_SECRET
+    )
+
+    web.run_app(app, host="0.0.0.0", port=PORT)
+
+if __name__ == "__main__":
+    asyncio.run(main())
