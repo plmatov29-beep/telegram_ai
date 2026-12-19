@@ -146,3 +146,25 @@ async def settings(message: Message):
 
 @router.message(Command("style"))
 async def style_command(message: Message):
+    await get_settings(message.from_user.id)
+    value = message.text.replace("/style", "", 1).strip().lower()
+
+    allowed = ["обычный", "дружеский", "строгий"]
+
+    if value not in allowed:
+        await message.answer(
+            "Выбери стиль:\n"
+            "/style обычный\n"
+            "/style дружеский\n"
+            "/style строгий"
+        )
+        return
+
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            "UPDATE settings SET style = ? WHERE user_id = ?",
+            (value, message.from_user.id)
+        )
+        await db.commit()
+
+    await message.answer(f"Стиль изменён: {value}")
