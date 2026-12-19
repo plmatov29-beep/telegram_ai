@@ -255,27 +255,31 @@ async def chat(message: Message):
     except Exception as error:
         print("AI ERROR:", repr(error))
         await message.answer("Ошибка подключения к AI. Попробуй позже.")
-
-async def main():
+        
+async def on_startup_app(app):
     await init_db()
 
+    await bot.set_webhook(
+        url=f"https://{HOSTNAME}{WEBHOOK_PATH}",
+        secret_token=WEBHOOK_SECRET,
+        allowed_updates=dp.resolve_used_update_types(),
+    )
+
+def main():
     app = web.Application()
 
     webhook_handler = SimpleRequestHandler(
         dispatcher=dp,
         bot=bot,
-        secret_token=WEBHOOK_SECRET
+        secret_token=WEBHOOK_SECRET,
     )
-    webhook_handler.register(app, path=WEBHOOK_PATH)
 
+    webhook_handler.register(app, path=WEBHOOK_PATH)
     setup_application(app, dp, bot=bot)
 
-    await bot.set_webhook(
-        f"https://{HOSTNAME}{WEBHOOK_PATH}",
-        secret_token=WEBHOOK_SECRET
-    )
+    app.on_startup.append(on_startup_app)
 
     web.run_app(app, host="0.0.0.0", port=PORT)
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()
